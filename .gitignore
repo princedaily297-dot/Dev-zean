@@ -1,0 +1,5 @@
+node_modules/
+.env
+wa_version.json
+wa_version.json.bak
+*.log
