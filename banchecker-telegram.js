@@ -24,12 +24,6 @@ const ALLOWED_IDS = (process.env.ALLOWED_IDS || '').split(',').map(s => s.trim()
 // Admins who can use /setversion
 const ADMIN_IDS = (process.env.ADMIN_IDS || '').split(',').map(s => s.trim()).filter(Boolean)
 
-// Join gate: users must join this Telegram group/channel before using the bot.
-// The bot must be ADMIN there. Set REQUIRED_CHAT="" to disable.
-const REQUIRED_CHAT = process.env.REQUIRED_CHAT || '@Rimuru_Tech1'
-const REQUIRED_LINK = process.env.REQUIRED_LINK || 'https://t.me/Rimuru_Tech1'
-const GATE_RECHECK_MS = 60000
-
 // ───────────────────────────── MESSAGE STYLE ─────────────────────────────
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const row = (label, value) => `▸ <b>${esc(label)}</b>  ${esc(value)}`
@@ -193,55 +187,11 @@ function cmdSetVersion(ctx, raw) {
   return say(ctx, '✅', 'Version updated', null, [row('Version', v)])
 }
 
-// ───────────────────────────── JOIN GATE ─────────────────────────────
-const GATE_TEXT = card('🔒', 'Access required', 'Join our Telegram group to use the bot.', [
-  'Tap <b>Join Telegram</b>, then press <b>✅ I joined</b>.'
-])
-const gateKeyboard = () => ({ reply_markup: { inline_keyboard: [
-  [{ text: '📢 Join Telegram', url: REQUIRED_LINK }],
-  [{ text: '✅ I joined', callback_data: 'gate_verify' }]
-] } })
-const gateCache = new Map()
-
-async function inRequiredChat(ctx) {
-  const id = String(ctx.from?.id)
-  const c = gateCache.get(id)
-  if (c && Date.now() - c.t < GATE_RECHECK_MS) return c.ok
-  let ok = false
-  try {
-    const m = await ctx.telegram.getChatMember(REQUIRED_CHAT, ctx.from.id)
-    ok = ['creator', 'administrator', 'member', 'restricted'].includes(m.status)
-  } catch (e) { console.error('[gate] getChatMember:', e.message) }
-  gateCache.set(id, { t: Date.now(), ok })
-  return ok
-}
-
-function installGate(bot) {
-  bot.action('gate_verify', async (ctx) => {
-    gateCache.delete(String(ctx.from.id))
-    if (!(await inRequiredChat(ctx))) return ctx.answerCbQuery('❌ Join the Telegram group first', { show_alert: true })
-    await ctx.answerCbQuery('✅ Verified')
-    try { await ctx.deleteMessage() } catch {}
-    return sendMenu(ctx)
-  })
-
-  bot.use(async (ctx, next) => {
-    if (!REQUIRED_CHAT) return next()
-    if (ctx.chat?.type !== 'private') return next()
-    if (!ctx.from || isAdmin(ctx)) return next()
-    if (await inRequiredChat(ctx)) return next()
-    if (ctx.callbackQuery) return ctx.answerCbQuery('🔒 Join the group first', { show_alert: true }).catch(() => {})
-    return ctx.reply(GATE_TEXT, { ...HTML, ...gateKeyboard() })
-  })
-}
-
 // ───────────────────────────── BOT ─────────────────────────────
 function buildBot() {
   const bot = new Telegraf(BOT_TOKEN)
 
   bot.command('id', (ctx) => say(ctx, '🆔', 'Your ID', null, [row('Telegram ID', String(ctx.from.id))]))
-
-  installGate(bot)
 
   bot.use((ctx, next) => {
     if (!ALLOWED_IDS.length || ALLOWED_IDS.includes(String(ctx.from?.id))) return next()
@@ -303,12 +253,6 @@ async function start() {
   try {
     const me = await bot.telegram.getMe()
     console.log(`✅ Bot started as @${me.username}`)
-    if (REQUIRED_CHAT) {
-      try {
-        const mm = await bot.telegram.getChatMember(REQUIRED_CHAT, me.id)
-        if (!['administrator', 'creator'].includes(mm.status)) console.log(`⚠️  the bot is NOT admin in ${REQUIRED_CHAT}: the gate will block everybody`)
-      } catch (e) { console.log(`⚠️  gate: cannot read ${REQUIRED_CHAT} (${e.message})`) }
-    }
     await bot.telegram.setMyCommands([
       { command: 'start', description: 'Show the menu' },
       { command: 'info', description: 'Bot info' },
